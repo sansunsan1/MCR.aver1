@@ -84,24 +84,53 @@ function humanizeMcrContent(content: string): { humanizedContent: string; result
   const humanizedCommands = commands.map((command, index) => {
     let newLine = command.original;
 
-    // Humanize delays
+    // Humanize delays - handle MCR format "DELAY : 123"
     if (command.type === 'DELAY') {
-      const delayMatch = command.value.match(/(\d+)/);
-      if (delayMatch) {
-        const originalDelay = parseInt(delayMatch[1]);
+      // For MCR format "DELAY : 123"
+      const mcrDelayMatch = newLine.match(/^(DELAY\s*:\s*)(\d+)$/i);
+      if (mcrDelayMatch) {
+        const originalDelay = parseInt(mcrDelayMatch[2]);
         // Vary delay by ±10-50ms randomly
         const variation = Math.floor(Math.random() * 40) + 10; // 10-50ms
         const sign = Math.random() > 0.5 ? 1 : -1;
         const newDelay = Math.max(10, originalDelay + (variation * sign));
         
-        newLine = newLine.replace(/\d+/, newDelay.toString());
+        newLine = mcrDelayMatch[1] + newDelay.toString();
         delaysModified++;
         variationsApplied++;
       }
+      // For legacy format "DELAY:123" or plain numbers
+      else {
+        const delayMatch = command.value.match(/(\d+)/);
+        if (delayMatch) {
+          const originalDelay = parseInt(delayMatch[1]);
+          const variation = Math.floor(Math.random() * 40) + 10;
+          const sign = Math.random() > 0.5 ? 1 : -1;
+          const newDelay = Math.max(10, originalDelay + (variation * sign));
+          
+          newLine = newLine.replace(/\d+/, newDelay.toString());
+          delaysModified++;
+          variationsApplied++;
+        }
+      }
     }
 
-    // Occasionally add small typing errors for text commands (5% chance)
-    if (command.type === 'TEXT' && Math.random() < 0.05) {
+    // Add small random delays between keyboard actions (8% chance)
+    if (command.type === 'KEY' && index < commands.length - 1 && Math.random() < 0.08) {
+      const microDelay = 20 + Math.floor(Math.random() * 80); // 20-100ms
+      newLine += `\nDELAY : ${microDelay}`;
+      variationsApplied++;
+    }
+
+    // Occasionally simulate small hesitations before KeyDown events (5% chance)
+    if (command.type === 'KEY' && command.value.includes('KeyDown') && Math.random() < 0.05) {
+      const hesitation = 10 + Math.floor(Math.random() * 30); // 10-40ms hesitation
+      newLine = `DELAY : ${hesitation}\n${newLine}`;
+      variationsApplied++;
+    }
+
+    // Occasionally add small typing errors for text commands (3% chance)
+    if (command.type === 'TEXT' && Math.random() < 0.03) {
       const textValue = command.value;
       if (textValue.length > 3) {
         // Add a small typo and correction
@@ -110,25 +139,21 @@ function humanizeMcrContent(content: string): { humanizedContent: string; result
         const typoChar = chars[Math.floor(Math.random() * chars.length)];
         const withTypo = textValue.substring(0, typoPos) + typoChar + textValue.substring(typoPos);
         
-        // Create correction sequence
+        // Create correction sequence in MCR format
         const correctionLines = [
           newLine.replace(textValue, withTypo),
-          `DELAY:${50 + Math.floor(Math.random() * 100)}`, // Small pause
-          `KEY:BACKSPACE`,
-          `DELAY:${30 + Math.floor(Math.random() * 50)}`,
-          `TEXT:${textValue.charAt(typoPos)}`
+          `DELAY : ${50 + Math.floor(Math.random() * 100)}`,
+          `Keyboard : BackSpace : KeyDown`,
+          `DELAY : ${30 + Math.floor(Math.random() * 50)}`,
+          `Keyboard : BackSpace : KeyUp`,
+          `DELAY : ${20 + Math.floor(Math.random() * 30)}`,
+          `Keyboard : ${textValue.charAt(typoPos)} : KeyDown`,
+          `Keyboard : ${textValue.charAt(typoPos)} : KeyUp`
         ];
         
-        variationsApplied += 3;
+        variationsApplied += 5;
         return correctionLines.join('\n');
       }
-    }
-
-    // Add small random delays between key sequences (10% chance)
-    if (command.type === 'KEY' && index < commands.length - 1 && Math.random() < 0.1) {
-      const microDelay = 20 + Math.floor(Math.random() * 80); // 20-100ms
-      newLine += `\nDELAY:${microDelay}`;
-      variationsApplied++;
     }
 
     return newLine;
